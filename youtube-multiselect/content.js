@@ -1,0 +1,722 @@
+(() => {
+  'use strict';
+  if (window.__ytmsLoaded) return;
+  window.__ytmsLoaded = true;
+
+  const CARD_SEL = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-playlist-panel-video-renderer';
+  let mode = false;
+  let automating = false;
+  let cancelled = false;
+  const selected = new Map(); // id -> {id, title}
+  let lastClickedId = null;
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  let lastPlaylists = store.get('ytms-last-playlists', []);
+  if (!Array.isArray(lastPlaylists) || lastPlaylists.length > 3) {
+    lastPlaylists = [];
+    store.set('ytms-last-playlists', lastPlaylists);
+  }
+  let savedMap = store.get('ytms-saved-map', {}); // playlist name -> [videoIds]
+  let playlistIds = store.get('ytms-playlist-ids', {}); // playlist name -> list id
+  let lastSync = 0;
+  async function syncSavedFromPlaylists() {
+    if (Date.now() - lastSync < 20000) return;
+    lastSync = Date.now();
+    const names = [...new Set([...lastPlaylists, ...Object.keys(savedMap)])];
+    for (const name of names) {
+      const listId = playlistIds[name];
+      if (!listId) continue;
+      try {
+        const res = await fetch('/playlist?list=' + encodeURIComponent(listId), { credentials: 'same-origin' });
+        if (!res.ok) continue;
+        const html = await res.text();
+        if (!/playlistVideoListRenderer|playlistHeaderRenderer/.test(html)) continue;
+        const ids = [...new Set([...html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"/g)].map(m => m[1]))];
+        const countMatch = html.match(/"numVideos":(\d+)/);
+        const total = countMatch ? +countMatch[1] : null;
+        if (total !== null && total > ids.length) {
+          // Page only carries the first chunk; merging avoids wiping
+          // marks for videos further down a long playlist.
+          savedMap[name] = [...new Set([...(savedMap[name] || []), ...ids])];
+        } else {
+          // Includes the empty-playlist case: deleted means mark gone.
+          savedMap[name] = ids;
+        }
+        store.set('ytms-saved-map', savedMap);
+      } catch (e) { /* keep old marks */ }
+    }
+    refresh();
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function waitFor(fn, timeout = 6000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+      const v = fn();
+      if (v) return v;
+      await sleep(150);
+    }
+    return null;
+  }
+
+  // ---------- UI ----------
+  const style = document.createElement('style');
+  style.textContent = `
+    .ytms-toggle{position:relative;z-index:99999;display:flex;align-items:center;justify-content:center;
+      width:40px;height:40px;background:transparent;border:0;border-radius:50%;cursor:pointer;padding:0;margin-right:4px;transition:background .15s ease,transform .15s ease}
+    .ytms-toggle:hover{background:rgba(128,128,128,.22)}
+    .ytms-toggle:active{transform:scale(.92)}
+    .ytms-toggle.on{background:rgba(0,115,255,.28);box-shadow:inset 0 0 0 1.5px rgba(0,140,255,.85)}
+    .ytms-toggle svg{width:24px;height:24px;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+    .ytms-toggle.ytms-float{position:fixed;top:8px;right:210px}
+    .ytms-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;display:none;
+      align-items:center;gap:10px;background:rgba(24,24,24,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#fff;border:1px solid rgba(255,255,255,.16);
+      border-radius:999px;padding:8px 10px;font:500 14px Roboto,Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5);
+      max-width:94vw;flex-wrap:wrap;justify-content:center}
+    .ytms-bar.show{display:flex}
+    .ytms-bar button{background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:999px;
+      padding:8px 15px;font:500 14px Roboto,Arial,sans-serif;cursor:pointer;transition:background .15s ease,transform .1s ease}
+    .ytms-bar button:active{transform:scale(.95)}
+    .ytms-bar button:hover{background:rgba(255,255,255,.25)}
+    .ytms-bar button.primary{background:linear-gradient(180deg,#ff2a4d,#e6002e);font-weight:600;box-shadow:0 2px 10px rgba(255,0,51,.4)}
+    .ytms-bar button.primary:hover{background:#d9002b}
+    .ytms-bar button:disabled{opacity:.4;cursor:default}
+    .ytms-count{min-width:86px;text-align:center}
+    .ytms-card{position:relative}
+    .ytms-card.ytms-sel{outline:3px solid #0a84ff;outline-offset:-3px;border-radius:12px}
+    .ytms-badge{position:absolute;top:8px;left:8px;z-index:50;width:26px;height:26px;border-radius:50%;
+      background:linear-gradient(180deg,#2b9bff,#0066e6);color:#fff;display:none;align-items:center;justify-content:center;border:2px solid #fff;
+      font:700 14px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+    .ytms-card.ytms-sel .ytms-badge{display:flex}
+    .ytms-toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:100000;display:none;
+      background:rgba(15,15,15,.94);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:12px;
+      padding:12px 18px;font:500 15px Roboto,Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5);
+      max-width:92vw;text-align:center}
+    .ytms-toast.show{display:block}
+    .ytms-toast button{background:#ff0033;color:#fff;border:0;border-radius:999px;padding:7px 16px;
+      margin-left:12px;font:600 14px Roboto,Arial,sans-serif;cursor:pointer}
+    .ytms-toast button.ghost{background:rgba(255,255,255,.15)}
+    .ytms-dragbox{position:fixed;z-index:99998;border:1.5px solid #0a84ff;background:rgba(10,132,255,.16);border-radius:6px;pointer-events:none;display:none}
+    .ytms-saved{position:absolute;top:8px;right:8px;z-index:50;background:rgba(0,0,0,.72);color:#7dd3fc;
+      font:600 11px Roboto,Arial,sans-serif;padding:3px 8px;border-radius:999px;pointer-events:auto;cursor:pointer;display:none}
+    .ytms-card.ytms-insaved .ytms-saved{display:block}
+  `;
+  document.documentElement.appendChild(style);
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.className = 'ytms-toggle';
+  toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><defs><linearGradient id="ytms-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b9bff"/><stop offset="1" stop-color="#0066e6"/></linearGradient></defs><rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="url(#ytms-g)"/><rect x="2.5" y="2.5" width="19" height="9.5" rx="4.5" fill="rgba(255,255,255,.14)"/><path d="M7.6 12.6l2.9 2.9 5.9-6.4" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  toggleBtn.title = '開啟多選模式，點影片選取';
+  toggleBtn.classList.add('ytms-float');
+  document.body.appendChild(toggleBtn);
+  function placeToggle() {
+    const end = document.querySelector('ytd-masthead #end, #masthead #end');
+    if (!end) return;
+    const buttons = end.querySelector('#buttons') || end;
+    if (toggleBtn.parentElement === buttons) return;
+    const createBtn = [...buttons.children].find(el =>
+      /建立|Create/.test(el.textContent || '') || el.querySelector('ytd-topbar-menu-button-renderer, yt-button-shape'));
+    toggleBtn.classList.remove('ytms-float');
+    if (createBtn) buttons.insertBefore(toggleBtn, createBtn);
+    else buttons.insertBefore(toggleBtn, buttons.firstChild);
+  }
+  placeToggle();
+  setInterval(placeToggle, 1500);
+
+  const bar = document.createElement('div');
+  bar.className = 'ytms-bar';
+  bar.innerHTML = `
+    <button data-a="close" title="關閉多選">✕</button>
+    <span class="ytms-count">0 已選擇</span>
+    <button data-a="all">全選已載入</button>
+    <button data-a="invert">反選</button>
+    <button data-a="clear">清除</button>
+    <button data-a="watchlater">稍後觀看</button>
+    <button data-a="remove" style="display:none">從此清單移除</button>
+    <button data-a="save" class="primary">存到播放清單</button>`;
+  document.body.appendChild(bar);
+
+  const toast = document.createElement('div');
+  toast.className = 'ytms-toast';
+  document.body.appendChild(toast);
+  let toastTimer = null;
+  function showToast(html, sticky = false) {
+    toast.innerHTML = html;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    if (!sticky) toastTimer = setTimeout(() => toast.classList.remove('show'), 3500);
+  }
+  function hideToast() { toast.classList.remove('show'); }
+
+  // ---------- selection ----------
+  function videoIdOf(card) {
+    const a = card.querySelector('a[href*="/watch?v="], a[href*="watch?v="]');
+    if (!a) return null;
+    try { return new URL(a.href, location.origin).searchParams.get('v'); } catch { return null; }
+  }
+  function titleOf(card) {
+    const t = card.querySelector('#video-title, a#video-title-link, yt-formatted-string#video-title');
+    return (t && (t.getAttribute('title') || t.textContent) || '').trim();
+  }
+  function cards() {
+    return [...document.querySelectorAll(CARD_SEL)].filter(c => videoIdOf(c));
+  }
+  function durationSecOf(card) {
+    const el = card.querySelector('ytd-thumbnail-overlay-time-status-renderer, badge-shape, .badge-shape-wiz__text, .yt-badge-shape__text, span.ytd-thumbnail-overlay-time-status-renderer');
+    const m = el && el.textContent.trim().match(/(\d+):(\d{2})(?::(\d{2}))?/);
+    if (!m) return 0;
+    return m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+  }
+  function fmtDur(sec) {
+    if (!sec) return '';
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = sec % 60;
+    return h ? `${h}小時${m}分` : m ? `${m}分${s2}秒` : `${s2}秒`;
+  }
+  function refresh() {
+    let i = 0;
+    if (location.pathname === '/playlist') {
+      const plName = document.title.replace(/\s*-\s*YouTube\s*$/, '').trim();
+      const listParam = new URLSearchParams(location.search).get('list');
+      if (plName && listParam && playlistIds[plName] !== listParam) {
+        playlistIds[plName] = listParam;
+        store.set('ytms-playlist-ids', playlistIds);
+      }
+    }
+    const order = new Map([...selected.keys()].map((id, idx) => [id, idx + 1]));
+    for (const card of cards()) {
+      const id = videoIdOf(card);
+      card.classList.add('ytms-card');
+      let badge = card.querySelector(':scope > .ytms-badge');
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.className = 'ytms-badge';
+        card.appendChild(badge);
+      }
+      const on = selected.has(id);
+      card.classList.toggle('ytms-sel', on);
+      if (on) badge.textContent = order.get(id);
+      i++;
+    }
+    const totalSec = cards().filter(c => selected.has(videoIdOf(c)))
+      .reduce((sum, c) => sum + durationSecOf(c), 0);
+    bar.querySelector('.ytms-count').textContent =
+      `${selected.size} 已選擇${totalSec ? ' · ' + fmtDur(totalSec) : ''}`;
+    bar.querySelector('[data-a="save"]').disabled = !selected.size || automating;
+    bar.querySelector('[data-a="watchlater"]').disabled = !selected.size || automating;
+    const rm = bar.querySelector('[data-a="remove"]');
+    rm.style.display = location.pathname === '/playlist' ? '' : 'none';
+    rm.disabled = !selected.size || automating;
+  }
+  function setMode(on) {
+    mode = on;
+    toggleBtn.classList.toggle('on', on);
+    toggleBtn.title = on ? '多選中，點一下關閉' : '開啟多選模式，點影片選取';
+    bar.classList.toggle('show', on);
+    if (on) { lastSync = 0; syncSavedFromPlaylists(); }
+    if (!on) { selected.clear(); lastClickedId = null; }
+    refresh();
+  }
+  toggleBtn.addEventListener('click', () => { automating = false; setMode(!mode); });
+
+  document.addEventListener('click', e => {
+    if (!mode || automating) return;
+    if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }
+    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
+    const card = e.target.closest(CARD_SEL);
+    if (!card) return;
+    const id = videoIdOf(card);
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    if (e.shiftKey && lastClickedId) {
+      const list = cards();
+      const ids = list.map(videoIdOf);
+      const a = ids.indexOf(lastClickedId), b = ids.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        for (let k = lo; k <= hi; k++) {
+          if (!selected.has(ids[k])) selected.set(ids[k], { id: ids[k], title: titleOf(list[k]) });
+        }
+        refresh();
+        return;
+      }
+    }
+    if (selected.has(id)) selected.delete(id);
+    else selected.set(id, { id, title: titleOf(card) });
+    lastClickedId = id;
+    refresh();
+  }, true);
+
+  // drag box select
+  const dragBox = document.createElement('div');
+  dragBox.className = 'ytms-dragbox';
+  document.body.appendChild(dragBox);
+  let dragStart = null, dragMoved = false, suppressClick = false;
+  document.addEventListener('mousedown', e => {
+    if (!mode || automating || e.button !== 0) return;
+    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
+    dragStart = { x: e.clientX, y: e.clientY };
+    dragMoved = false;
+  }, true);
+  document.addEventListener('mousemove', e => {
+    if (!dragStart) return;
+    const dx = Math.abs(e.clientX - dragStart.x), dy = Math.abs(e.clientY - dragStart.y);
+    if (dx < 8 && dy < 8) return;
+    dragMoved = true;
+    const x = Math.min(e.clientX, dragStart.x), y = Math.min(e.clientY, dragStart.y);
+    Object.assign(dragBox.style, { display: 'block', left: x + 'px', top: y + 'px', width: dx + 'px', height: dy + 'px' });
+  }, true);
+  document.addEventListener('mouseup', e => {
+    if (!dragStart) return;
+    const wasDrag = dragMoved;
+    dragStart = null; dragMoved = false;
+    dragBox.style.display = 'none';
+    if (!wasDrag) return;
+    suppressClick = true;
+    setTimeout(() => suppressClick = false, 300);
+    const bx = parseFloat(dragBox.style.left) || 0, by = parseFloat(dragBox.style.top) || 0;
+    const box = { x1: bx, y1: by,
+                  x2: bx + (parseFloat(dragBox.style.width) || 0),
+                  y2: by + (parseFloat(dragBox.style.height) || 0) };
+    for (const card of cards()) {
+      const r = card.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (cx >= box.x1 && cx <= box.x2 && cy >= box.y1 && cy <= box.y2) {
+        const id = videoIdOf(card);
+        if (id && !selected.has(id)) selected.set(id, { id, title: titleOf(card) });
+      }
+    }
+    refresh();
+  }, true);
+
+  // keep highlights after YouTube rerenders / SPA navigation
+  setInterval(() => { if (mode) refresh(); }, 1200);
+  setInterval(() => { if (mode) syncSavedFromPlaylists(); }, 30000);
+
+  // ---------- native menu automation ----------
+  function findCard(id) {
+    return cards().find(c => videoIdOf(c) === id) || null;
+  }
+  function visibleMenuItems() {
+    const items = [...document.querySelectorAll(
+      'yt-list-item-view-model, ytd-menu-service-item-renderer, tp-yt-paper-item, [role="menuitem"], ytd-menu-navigation-item-renderer'
+    )];
+    return items.filter(el => el.getClientRects().length && (el.innerText || '').trim());
+  }
+  let lastMenuDebug = '';
+
+  function menuButtonOf(card) {
+    const btns = [...card.querySelectorAll('button, yt-icon-button, [role="button"]')].filter(b =>
+      !/稍後觀看|加入待播|Watch later|Add to queue|BLOCKLIST/i.test(b.getAttribute('aria-label') || b.textContent || ''));
+    return btns.find(b => /其他動作|More actions|更多動作|動作選單|選單/.test(b.getAttribute('aria-label') || '')) ||
+      btns[btns.length - 1] || null;
+  }
+
+  async function openMenuAndClick(card, texts) {
+    card.scrollIntoView({ block: 'center' });
+    await sleep(350);
+    const btn = menuButtonOf(card);
+    if (!btn) { lastMenuDebug = '找不到影片的 ⋮ 按鈕'; return false; }
+    for (const type of ['mousedown', 'mouseup', 'click']) {
+      btn.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
+    await sleep(900);
+    const item = await waitFor(() =>
+      visibleMenuItems().find(el => {
+        const txt = el.innerText || el.textContent || '';
+        if (/稍後觀看|Watch later/.test(txt) && !texts.some(t => /稍後觀看|Watch later/.test(t))) return false;
+        return texts.some(t => txt.includes(t));
+      }), 4000);
+    if (!item) {
+      lastMenuDebug = '選單項目：' + (visibleMenuItems()
+        .map(el => (el.innerText || '').split('\n')[0].trim()).filter(Boolean).slice(0, 8).join('、') || '（一個都沒看到）');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return false;
+    }
+    item.click();
+    return true;
+  }
+  function playlistOptions() {
+    const items = [...document.querySelectorAll(
+      'ytd-playlist-add-to-option-renderer, yt-list-item-view-model, ytd-add-to-playlist-renderer tp-yt-paper-item'
+    )];
+    return items.filter(el => el.getClientRects().length).map(el => {
+      const lines = (el.innerText || el.textContent || '').split('\n').map(t => t.trim()).filter(Boolean);
+      const name = lines[0] || '';
+      // YouTube's new dialog shows state only as a filled/outline bookmark
+      // icon (no aria), so read the icon path too: the filled bookmark is a
+      // single short subpath, the outline one has a second inner subpath.
+      const paths = [...el.querySelectorAll('svg path')].map(p => p.getAttribute('d') || '');
+      const filledBookmark = paths.some(d =>
+        /^M17[ ,]3/.test(d) && (d.match(/z/gi) || []).length === 1);
+      const checked = filledBookmark ||
+        !!el.querySelector('[aria-pressed="true"], [aria-checked="true"], tp-yt-paper-checkbox[checked]') ||
+        el.hasAttribute('checked') || el.getAttribute('aria-selected') === 'true';
+      const sig = paths.join('|') + '#' +
+        [...el.querySelectorAll('[aria-pressed], [aria-checked]')]
+          .map(n => n.getAttribute('aria-pressed') || n.getAttribute('aria-checked')).join(',');
+      return { el, name, checked, lines, sig };
+    }).filter(o => o.name && !/建立新|新增播放清單|Create new/i.test(o.name) &&
+      (o.lines.some(l => /私人|公開|不公開|Private|Public|Unlisted/.test(l)) ||
+       o.el.closest('ytd-add-to-playlist-renderer, tp-yt-paper-dialog, [role="dialog"]')));
+  }
+  async function closeDialog() {
+    const dlg = document.querySelector('ytd-add-to-playlist-renderer');
+    const closeBtn = dlg && dlg.querySelector('button[aria-label*="關閉"], button[aria-label*="Close"], #close-button button, yt-icon-button#close-button');
+    if (closeBtn) closeBtn.click();
+    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(500);
+  }
+
+  async function bulkWatchLater() {
+    const ids = [...selected.keys()];
+    automating = true; cancelled = false; refresh();
+    let done = 0, fail = 0;
+    for (const id of ids) {
+      if (cancelled) break;
+      showToast(`正在加入稍後觀看… ${done + fail + 1} / ${ids.length}<button class="ghost" id="ytms-cancel">取消</button>`, true);
+      bindCancel();
+      const card = findCard(id);
+      const ok = card && await openMenuAndClick(card, ['儲存至稍後觀看', '儲存到稍後觀看', 'Save to Watch later', '稍後觀看']);
+      if (ok) done++; else fail++;
+      await sleep(700);
+    }
+    automating = false; refresh();
+    if (cancelled) showToast(`已取消，完成 ${done} 支`);
+    else if (fail) showToast(`有 ${fail} 支沒加入稍後觀看，再試一次`, true);
+    else hideToast();
+    if (!cancelled && !fail) { selected.clear(); refresh(); }
+  }
+
+  function bindCancel() {
+    const b = toast.querySelector('#ytms-cancel');
+    if (b) b.onclick = () => { cancelled = true; };
+  }
+
+  async function openPlaylistDialog(card) {
+    const opened = await openMenuAndClick(card,
+      ['儲存至播放清單', '儲存到播放清單', 'Save to playlist', '儲存至清單']);
+    if (!opened) return null;
+    return waitFor(() => {
+      const o = playlistOptions();
+      return o.length ? o : null;
+    }, 5000);
+  }
+
+
+
+  function innertubeConfig() {
+    const html = document.documentElement.innerHTML;
+    const key = (html.match(/"INNERTUBE_API_KEY":"([^"]+)"/) || [])[1];
+    const clientVersion = (html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] ||
+      (html.match(/"clientVersion":"([\d.]+)"/) || [])[1] || '2.20241201.00.00';
+    return { key, clientVersion };
+  }
+
+  async function sapisidHash() {
+    const m = document.cookie.match(/(?:^|; )SAPISID=([^;]+)/) ||
+              document.cookie.match(/(?:^|; )__Secure-3PAPISID=([^;]+)/);
+    if (!m) return null;
+    const ts = Math.floor(Date.now() / 1000);
+    const data = new TextEncoder().encode(`${ts} ${m[1]} https://www.youtube.com`);
+    const buf = await crypto.subtle.digest('SHA-1', data);
+    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return `SAPISIDHASH ${ts}_${hex}`;
+  }
+
+
+  function capturePlaylistId(name, el) {
+    if (!name || !el) return null;
+    // innerHTML misses the row's own attributes; the PL id often lives
+    // there (or on an ancestor), so scan outerHTML up a few levels.
+    // Only the row itself: an ancestor dialog contains every playlist,
+    // and grabbing the first PL id there could save to the wrong list.
+    const ids = [...new Set([...(el.outerHTML || '').matchAll(/PL[\w-]{10,}/g)].map(m => m[0]))];
+    if (ids.length === 1) {
+      playlistIds[name] = ids[0];
+      store.set('ytms-playlist-ids', playlistIds);
+      return ids[0];
+    }
+    return null;
+  }
+  async function resolvePlaylistId(name) {
+    if (playlistIds[name]) return playlistIds[name];
+    try {
+      const res = await fetch('/feed/playlists', { credentials: 'same-origin' });
+      if (!res.ok) return null;
+      const html = await res.text();
+      const needle = '"text":' + JSON.stringify(name);
+      let idx = html.indexOf(needle);
+      while (idx !== -1) {
+        const win = html.slice(Math.max(0, idx - 1500), idx + 1500);
+        const found = [...new Set([...win.matchAll(/"playlistId":"(PL[\w-]{10,})"/g)].map(m => m[1]))];
+        if (found.length === 1) {
+          playlistIds[name] = found[0];
+          store.set('ytms-playlist-ids', playlistIds);
+          return found[0];
+        }
+        idx = html.indexOf(needle, idx + 1);
+      }
+    } catch (e) { /* fall through to slow path */ }
+    return null;
+  }
+  let lastSkipped = 0;
+  async function fastAddToPlaylist(playlistName, videoIds) {
+    const listId = playlistIds[playlistName] || await resolvePlaylistId(playlistName);
+    if (!listId || !videoIds.length) return false;
+    const auth = await sapisidHash();
+    if (!auth) return false;
+    const { key, clientVersion } = innertubeConfig();
+    if (!key) return false;
+    try {
+      const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': auth,
+          'X-Origin': 'https://www.youtube.com',
+          'X-Goog-AuthUser': '0'
+        },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB', clientVersion } },
+          playlistId: listId,
+          actions: videoIds.map(id => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: id }))
+        })
+      });
+      const json = await res.json().catch(() => null);
+      const ok = json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults);
+      if (!ok && videoIds.length > 1) {
+        // Private/deleted video may fail the batch: retry one by one, skip bad ones.
+        let any = false;
+        for (const id of videoIds) {
+          if (await fastAddToPlaylist(playlistName, [id])) any = true;
+          else lastSkipped++;
+        }
+        return any;
+      }
+      return !!ok;
+    } catch (e) { return false; }
+  }
+
+  async function bulkSaveToPlaylist(presetNames = null) {
+    try { await bulkSaveInner(presetNames); }
+    catch (err) { showToast('存的時候出錯：' + err.message, true); }
+    finally { automating = false; refresh(); }
+  }
+  async function bulkSaveInner(presetNames = null) {
+    const ids = [...selected.keys()];
+    automating = true; cancelled = false; refresh();
+    let done = 0, fail = 0;
+    let chosenNames = presetNames && presetNames.length ? [...presetNames] : null;
+
+    // first video: user ticks playlist(s) in YouTube's own dialog
+    let startIdx = 0;
+    if (!chosenNames) {
+      const firstCard = findCard(ids[0]);
+      // open the native ⋮ menu only; user chooses the next step themselves
+      let opts = null;
+      if (firstCard) {
+        firstCard.scrollIntoView({ block: 'center' });
+        await sleep(350);
+        const btn = menuButtonOf(firstCard);
+        if (btn) {
+          for (const type of ['mousedown', 'mouseup', 'click']) {
+            btn.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+          }
+          opts = await waitFor(() => {
+            const o = playlistOptions();
+            return o.length ? o : null;
+          }, 60000);
+        } else lastMenuDebug = '找不到影片的 ⋮ 按鈕';
+      }
+      if (!opts) {
+        automating = false; refresh();
+        showToast('打不開播放清單視窗，存失敗。' + lastMenuDebug, true);
+        return;
+      }
+      const clickedNames = new Set();
+      let lastClickAt = 0;
+      const clickTracker = e => {
+        const row = e.target.closest && e.target.closest('yt-list-item-view-model, ytd-playlist-add-to-option-renderer');
+        if (!row) return;
+        const name = (row.innerText || '').split('\n').map(t => t.trim()).filter(Boolean)[0];
+        if (!name || /新增播放清單|建立新/.test(name)) return;
+        if (clickedNames.has(name)) clickedNames.delete(name); else clickedNames.add(name);
+        lastClickAt = Date.now();
+        capturePlaylistId(name, row);
+      };
+      document.addEventListener('click', clickTracker, true);
+      const go = await new Promise(resolve => {
+        const iv = setInterval(() => {
+          if (clickedNames.size && Date.now() - lastClickAt > 1200) { clearInterval(iv); resolve(true); }
+          else if (!playlistOptions().length && !clickedNames.size) { clearInterval(iv); resolve(false); }
+        }, 300);
+      });
+      document.removeEventListener('click', clickTracker, true);
+      if (!go) { await closeDialog(); automating = false; refresh(); hideToast(); return; }
+      chosenNames = [...clickedNames];
+      await closeDialog();
+      await sleep(700);
+      if (!chosenNames.length) {
+        automating = false; refresh();
+        showToast('沒偵測到你勾的清單，請再試一次', true);
+        return;
+      }
+      done++; recordSaved(chosenNames, ids[0]);
+      startIdx = 1;
+    }
+
+    lastSkipped = 0;
+    if (chosenNames.length === 1 && ids.length > startIdx) {
+      const rest = ids.slice(startIdx);
+      if (await fastAddToPlaylist(chosenNames[0], rest)) {
+        rest.forEach(id => recordSaved(chosenNames, id));
+        done += rest.length;
+        startIdx = ids.length;
+      }
+    }
+    for (let idx = startIdx; idx < ids.length; idx++) {
+      if (cancelled) break;
+      const card = findCard(ids[idx]);
+      if (!card) { fail++; continue; }
+      showToast(`正在存到「${chosenNames.join('、')}」… ${idx + 1} / ${ids.length}<button class="ghost" id="ytms-cancel">取消</button>`, true);
+      bindCancel();
+      let savedAny = false;
+      for (let attempt = 0; attempt < 2 && !savedAny; attempt++) {
+        if (attempt) await sleep(1200);
+        const c2 = findCard(ids[idx]) || card;
+        const opts = await openPlaylistDialog(c2);
+        if (!opts) { await closeDialog(); await sleep(600); continue; }
+        for (const name of chosenNames) {
+          const opt = playlistOptions().find(o => o.name === name);
+          if (!opt) continue;
+          if (!opt.checked) {
+            const btn = opt.el.querySelector('button, [role="button"]');
+            (btn || opt.el).click();
+            await sleep(1000);
+          }
+          savedAny = true;
+        }
+        await closeDialog();
+        await sleep(900);
+      }
+      if (savedAny) { done++; recordSaved(chosenNames, ids[idx]); } else fail++;
+    }
+    if (chosenNames && chosenNames.length && done) {
+      lastPlaylists = chosenNames;
+      store.set('ytms-last-playlists', lastPlaylists);
+    }
+    automating = false; refresh();
+    if (!cancelled) {
+      if (fail) showToast(`有 ${fail} 支沒存進去，再試一次`, true);
+      else if (lastSkipped) { showToast(`完成，略過 ${lastSkipped} 支（私人或已刪除）`); selected.clear(); refresh(); }
+      else { hideToast(); selected.clear(); refresh(); }
+    } else if (done) showToast(`已取消，完成 ${done} 支`);
+  }
+
+  function recordSaved(names, id) {
+    for (const name of names || []) {
+      savedMap[name] = savedMap[name] || [];
+      if (!savedMap[name].includes(id)) savedMap[name].push(id);
+    }
+    store.set('ytms-saved-map', savedMap);
+  }
+
+  async function bulkRemoveFromPlaylist() {
+    const ids = [...selected.keys()];
+    automating = true; cancelled = false; refresh();
+    let done = 0, fail = 0;
+    const listParam = new URLSearchParams(location.search).get('list');
+    if (listParam) {
+      
+      const auth = await sapisidHash();
+      const { key, clientVersion } = innertubeConfig();
+      if (auth && key) {
+        try {
+          const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Authorization': auth,
+              'X-Origin': 'https://www.youtube.com', 'X-Goog-AuthUser': '0' },
+            body: JSON.stringify({
+              context: { client: { clientName: 'WEB', clientVersion } },
+              playlistId: listParam,
+              actions: ids.map(id => ({ action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: id }))
+            })
+          });
+          const json = await res.json().catch(() => null);
+          if (!json || !(json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults)) {
+            showToast(`快速移除失敗（${res.status}）：${JSON.stringify(json).slice(0, 160)}，改慢慢移除`, true);
+            await sleep(6000);
+          }
+          if (json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults)) {
+            ids.forEach(id => {
+              selected.delete(id);
+              const c = findCard(id); if (c) c.remove();
+              for (const name of Object.keys(savedMap)) savedMap[name] = savedMap[name].filter(v => v !== id);
+            });
+            store.set('ytms-saved-map', savedMap);
+            automating = false; refresh(); hideToast();
+            return;
+          }
+        } catch (e) { /* fall through to slow remove */ }
+      }
+    }
+    for (const id of ids) {
+      if (cancelled) break;
+      showToast(`正在從清單移除… ${done + fail + 1} / ${ids.length}<button class="ghost" id="ytms-cancel">取消</button>`, true);
+      bindCancel();
+      const card = findCard(id);
+      const ok = card && await openMenuAndClick(card,
+        ['從播放清單中移除', '從播放清單移除', '從此播放清單中移除', '從此播放清單移除', 'Remove from playlist', '從清單中移除', '從清單移除', '移除']);
+      if (ok) {
+        done++; selected.delete(id);
+        const c2 = findCard(id); if (c2) c2.remove();
+        for (const name of Object.keys(savedMap)) savedMap[name] = savedMap[name].filter(v => v !== id);
+        store.set('ytms-saved-map', savedMap);
+      } else fail++;
+      await sleep(800);
+    }
+    automating = false; refresh();
+    if (cancelled) showToast(`已取消，移除 ${done} 支`);
+    else if (fail) showToast(`有 ${fail} 支沒移除掉。` + lastMenuDebug, true);
+    else hideToast();
+  }
+
+  bar.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-a]');
+    if (!btn || btn.disabled) return;
+    const a = btn.dataset.a;
+    if (a === 'close') setMode(false);
+    else if (a === 'clear') { selected.clear(); refresh(); }
+    else if (a === 'all') {
+      for (const c of cards()) {
+        const id = videoIdOf(c);
+        if (id && !selected.has(id)) selected.set(id, { id, title: titleOf(c) });
+      }
+      refresh();
+    } else if (a === 'invert') {
+      for (const c of cards()) {
+        const id = videoIdOf(c);
+        if (!id) continue;
+        if (selected.has(id)) selected.delete(id);
+        else selected.set(id, { id, title: titleOf(c) });
+      }
+      refresh();
+    } else if (a === 'quicksave') bulkSaveToPlaylist(lastPlaylists);
+    else if (a === 'copy') {
+      const links = [...selected.keys()].map(id => `https://www.youtube.com/watch?v=${id}`).join('\n');
+      try { await navigator.clipboard.writeText(links); showToast(`已複製 ${selected.size} 個連結`); }
+      catch { showToast('複製失敗，瀏覽器擋住了'); }
+    } else if (a === 'watchlater') bulkWatchLater();
+    else if (a === 'remove') {
+      if (confirm(`確定把選中的 ${selected.size} 支影片從這個播放清單移除嗎？`)) bulkRemoveFromPlaylist();
+    }
+    else if (a === 'save') bulkSaveToPlaylist();
+  });
+
+  refresh();
+})();

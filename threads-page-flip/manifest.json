@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Threads 貼文圖片翻頁按鍵",
+  "version": "2.0.4",
+  "description": "Threads 貼文照片左右翻頁箭頭；下載原圖和一鍵複製貼文連結都在貼文下排動作列（讚/留言/轉發/分享那排，下載在前、複製連結在最後，貼文列表和大圖留言欄都有）跟原生圖示同尺寸同間距；大圖右上角橫排放大/縮小/全螢幕，跟著 Threads 原生按鍵一起移動，放大改 FB 式平滑加大且只放大目前顯示那張（2.0.4 修正關閉大圖後放大/縮小/全螢幕鍵殘留在貼文列表：只在大圖開啟時出現，關閉立刻隱藏）：點照片或按放大慢慢長大填滿照片區（不瞬間跳大）、拖拉平移、再點一下平滑縮回、滾輪逐段平滑縮放；J/K 跳貼文；可隱藏追蹤建議欄。",
+  "content_scripts": [
+    {
+      "js": [
+        "content.js"
+      ],
+      "matches": [
+        "https://www.threads.com/*",
+        "https://threads.com/*",
+        "https://www.threads.net/*",
+        "https://threads.net/*"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
