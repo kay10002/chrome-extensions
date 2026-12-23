@@ -135,6 +135,7 @@
     <button data-a="clear">清除</button>
     <button data-a="watchlater">稍後觀看</button>
     <button data-a="remove" style="display:none">從此清單移除</button>
+    <button data-a="dedupe" style="display:none">刪除重複影片</button>
     <button data-a="save" class="primary">存到播放清單</button>`;
   document.body.appendChild(bar);
 
@@ -208,6 +209,8 @@
     const rm = bar.querySelector('[data-a="remove"]');
     rm.style.display = location.pathname === '/playlist' ? '' : 'none';
     rm.disabled = !selected.size || automating;
+    const dd = bar.querySelector('[data-a="dedupe"]');
+    if (dd) { dd.style.display = location.pathname === '/playlist' ? '' : 'none'; dd.disabled = automating; }
   }
   function setMode(on) {
     mode = on;
@@ -686,6 +689,45 @@
     else hideToast();
   }
 
+
+  async function dedupePlaylist() {
+    const listParam = new URLSearchParams(location.search).get('list');
+    if (!listParam) return;
+    // Ordered occurrences from page data: videoId + setVideoId per entry.
+    const html = document.documentElement.innerHTML;
+    const entries = [...html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,400}?"setVideoId":"([\w-]+)"/g)]
+      .map(m => ({ id: m[1], setId: m[2] }));
+    const seen = new Set(), dupes = [];
+    for (const e of entries) {
+      if (seen.has(e.id)) dupes.push(e); else seen.add(e.id);
+    }
+    if (!dupes.length) { showToast('沒有找到重複影片（只檢查已載入的）'); return; }
+    if (!confirm(`找到 ${dupes.length} 支重複影片，每支保留第一部、刪掉後面的重複，確定嗎？`)) return;
+    automating = true; refresh();
+    const auth = await sapisidHash();
+    const { key, clientVersion } = innertubeConfig();
+    let ok = false;
+    if (auth && key) {
+      try {
+        const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Authorization': auth,
+            'X-Origin': 'https://www.youtube.com', 'X-Goog-AuthUser': '0' },
+          body: JSON.stringify({
+            context: { client: { clientName: 'WEB', clientVersion } },
+            playlistId: listParam,
+            actions: dupes.map(d => ({ action: 'ACTION_REMOVE_VIDEO', setVideoId: d.setId }))
+          })
+        });
+        const json = await res.json().catch(() => null);
+        ok = !!(json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults));
+        if (!ok) showToast(`刪除重複失敗（${res.status}）`, true);
+      } catch (e) { showToast('刪除重複失敗', true); }
+    }
+    automating = false; refresh();
+    if (ok) showToast(`已刪除 ${dupes.length} 支重複影片，重新整理後確認`);
+  }
+
   bar.addEventListener('click', async e => {
     const btn = e.target.closest('button[data-a]');
     if (!btn || btn.disabled) return;
@@ -715,6 +757,7 @@
     else if (a === 'remove') {
       if (confirm(`確定把選中的 ${selected.size} 支影片從這個播放清單移除嗎？`)) bulkRemoveFromPlaylist();
     }
+    else if (a === 'dedupe') dedupePlaylist();
     else if (a === 'save') bulkSaveToPlaylist();
   });
 
