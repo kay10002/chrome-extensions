@@ -8,6 +8,7 @@
   let automating = false;
   let cancelled = false;
   const selected = new Map(); // id -> {id, title}
+  const selectedCards = new Set(); // exact card elements (duplicates select one only)
   let lastClickedId = null;
   const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -71,21 +72,22 @@
     .ytms-toggle.on{background:rgba(0,115,255,.28);box-shadow:inset 0 0 0 1.5px rgba(0,140,255,.85)}
     .ytms-toggle svg{width:24px;height:24px;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
     .ytms-toggle.ytms-float{position:fixed;top:8px;right:210px}
-    .ytms-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;display:none;
-      align-items:center;gap:10px;background:rgba(24,24,24,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#fff;border:1px solid rgba(255,255,255,.16);
-      border-radius:999px;padding:8px 10px;font:500 14px Roboto,Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5);
-      max-width:94vw;flex-wrap:wrap;justify-content:center}
-    .ytms-bar.show{display:flex}
-    .ytms-bar button{background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:999px;
-      padding:8px 15px;font:500 14px Roboto,Arial,sans-serif;cursor:pointer;transition:background .15s ease,transform .1s ease}
-    .ytms-bar button:active{transform:scale(.95)}
-    .ytms-bar button:hover{background:rgba(255,255,255,.25)}
-    .ytms-bar button.primary{background:linear-gradient(180deg,#ff2a4d,#e6002e);font-weight:600;box-shadow:0 2px 10px rgba(255,0,51,.4)}
-    .ytms-bar button.primary:hover{background:#d9002b}
-    .ytms-bar button:disabled{opacity:.4;cursor:default}
-    .ytms-count{min-width:86px;text-align:center}
+    .ytms-bar{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);z-index:99999;display:none;opacity:0;
+      align-items:center;gap:6px;background:linear-gradient(180deg,rgba(38,38,42,.92),rgba(18,18,20,.94));backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);color:#fff;border:1px solid rgba(255,255,255,.18);
+      border-radius:999px;padding:7px;font:500 13.5px Roboto,"Noto Sans TC",Arial,sans-serif;box-shadow:0 18px 48px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14);
+      max-width:96vw;flex-wrap:wrap;justify-content:center;transition:opacity .22s ease,transform .22s cubic-bezier(.2,.9,.25,1.15)}
+    .ytms-bar.show{display:flex;opacity:1;transform:translateX(-50%) translateY(0)}
+    .ytms-bar button{background:rgba(255,255,255,.08);color:#f1f1f1;border:1px solid rgba(255,255,255,.06);border-radius:999px;
+      padding:8px 14px;font:500 13.5px Roboto,"Noto Sans TC",Arial,sans-serif;cursor:pointer;letter-spacing:.02em;transition:background .15s ease,transform .1s ease,box-shadow .15s ease;white-space:nowrap}
+    .ytms-bar button:active{transform:scale(.94)}
+    .ytms-bar button:hover{background:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+    .ytms-bar button.primary{background:linear-gradient(180deg,#ff3355,#e6002e);color:#fff;font-weight:600;border-color:rgba(255,255,255,.22);box-shadow:0 4px 16px rgba(255,0,51,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+    .ytms-bar button.primary:hover{background:linear-gradient(180deg,#ff4d6a,#f00032)}
+    .ytms-bar button:disabled{opacity:.38;cursor:default;box-shadow:none}
+    .ytms-count{min-width:92px;text-align:center;padding:0 8px;font-weight:600;color:#fff}
+    .ytms-count::before{content:"✓ ";color:#2b9bff;font-weight:800}
     .ytms-card{position:relative}
-    .ytms-card.ytms-sel{outline:3px solid #0a84ff;outline-offset:-3px;border-radius:12px}
+    .ytms-card.ytms-sel{outline:3px solid #0a84ff;outline-offset:-3px;border-radius:12px;box-shadow:0 0 0 1px rgba(10,132,255,.35),0 8px 24px rgba(10,132,255,.18)}
     .ytms-badge{position:absolute;top:8px;left:8px;z-index:50;width:26px;height:26px;border-radius:50%;
       background:linear-gradient(180deg,#2b9bff,#0066e6);color:#fff;display:none;align-items:center;justify-content:center;border:2px solid #fff;
       font:700 14px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
@@ -195,7 +197,7 @@
         badge.className = 'ytms-badge';
         card.appendChild(badge);
       }
-      const on = selected.has(id);
+      const on = selectedCards.size ? selectedCards.has(card) : selected.has(id);
       card.classList.toggle('ytms-sel', on);
       if (on) badge.textContent = order.get(id);
       i++;
@@ -218,7 +220,7 @@
     toggleBtn.title = on ? '多選中，點一下關閉' : '開啟多選模式，點影片選取';
     bar.classList.toggle('show', on);
     if (on) { lastSync = 0; syncSavedFromPlaylists(); }
-    if (!on) { selected.clear(); lastClickedId = null; }
+    if (!on) { selected.clear(); selectedCards.clear(); lastClickedId = null; }
     refresh();
   }
   toggleBtn.addEventListener('click', () => { automating = false; setMode(!mode); });
@@ -247,8 +249,13 @@
         return;
       }
     }
-    if (selected.has(id)) selected.delete(id);
-    else selected.set(id, { id, title: titleOf(card) });
+    if (selectedCards.has(card)) {
+      selectedCards.delete(card);
+      if (![...selectedCards].some(c => videoIdOf(c) === id)) selected.delete(id);
+    } else {
+      selectedCards.add(card);
+      if (!selected.has(id)) selected.set(id, { id, title: titleOf(card) });
+    }
     lastClickedId = id;
     refresh();
   }, true);
@@ -391,7 +398,7 @@
     if (cancelled) showToast(`已取消，完成 ${done} 支`);
     else if (fail) showToast(`有 ${fail} 支沒加入稍後觀看，再試一次`, true);
     else hideToast();
-    if (!cancelled && !fail) { selected.clear(); refresh(); }
+    if (!cancelled && !fail) { selected.clear(); selectedCards.clear(); refresh(); }
   }
 
   function bindCancel() {
@@ -616,8 +623,8 @@
     automating = false; refresh();
     if (!cancelled) {
       if (fail) showToast(`有 ${fail} 支沒存進去，再試一次`, true);
-      else if (lastSkipped) { showToast(`完成，略過 ${lastSkipped} 支（私人或已刪除）`); selected.clear(); refresh(); }
-      else { hideToast(); selected.clear(); refresh(); }
+      else if (lastSkipped) { showToast(`完成，略過 ${lastSkipped} 支（私人或已刪除）`); selected.clear(); selectedCards.clear(); refresh(); }
+      else { hideToast(); selected.clear(); selectedCards.clear(); refresh(); }
     } else if (done) showToast(`已取消，完成 ${done} 支`);
   }
 
@@ -693,39 +700,69 @@
   async function dedupePlaylist() {
     const listParam = new URLSearchParams(location.search).get('list');
     if (!listParam) return;
-    // Ordered occurrences from page data: videoId + setVideoId per entry.
-    const html = document.documentElement.innerHTML;
-    const entries = [...html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,400}?"setVideoId":"([\w-]+)"/g)]
-      .map(m => ({ id: m[1], setId: m[2] }));
+    const auth = await sapisidHash();
+    const { key, clientVersion } = innertubeConfig();
+    if (!auth || !key) { showToast('刪除重複失敗：拿不到登入資訊', true); return; }
+    automating = true; refresh();
+    showToast('正在檢查重複影片…', true);
+    // Fetch playlist entries with correct per-occurrence setVideoId.
+    let entries = [];
+    try {
+      const res = await fetch(`/youtubei/v1/browse?key=${key}&prettyPrint=false`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Authorization': auth,
+          'X-Origin': 'https://www.youtube.com', 'X-Goog-AuthUser': '0' },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB', clientVersion } },
+          browseId: 'VL' + listParam
+        })
+      });
+      const text = await res.text();
+      const tokens = [...text.matchAll(/"(videoId|setVideoId)":"([\w\-=]+)"/g)];
+      let lastId = null;
+      for (const t of tokens) {
+        if (t[1] === 'videoId' && t[2].length === 11) lastId = t[2];
+        else if (t[1] === 'setVideoId' && lastId) { entries.push({ id: lastId, setId: t[2] }); lastId = null; }
+      }
+    } catch (e) { /* handled below */ }
+    // Dedupe entries themselves (same setId may appear twice in payload).
+    const seenSet = new Set();
+    entries = entries.filter(e => !seenSet.has(e.setId) && seenSet.add(e.setId));
     const seen = new Set(), dupes = [];
     for (const e of entries) {
       if (seen.has(e.id)) dupes.push(e); else seen.add(e.id);
     }
-    if (!dupes.length) { showToast('沒有找到重複影片（只檢查已載入的）'); return; }
+    automating = false; refresh();
+    if (!entries.length) { showToast('刪除重複失敗：讀不到清單資料', true); return; }
+    if (!dupes.length) { showToast('沒有找到重複影片'); return; }
     if (!confirm(`找到 ${dupes.length} 支重複影片，每支保留第一部、刪掉後面的重複，確定嗎？`)) return;
     automating = true; refresh();
-    const auth = await sapisidHash();
-    const { key, clientVersion } = innertubeConfig();
     let ok = false;
-    if (auth && key) {
-      try {
-        const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Authorization': auth,
-            'X-Origin': 'https://www.youtube.com', 'X-Goog-AuthUser': '0' },
-          body: JSON.stringify({
-            context: { client: { clientName: 'WEB', clientVersion } },
-            playlistId: listParam,
-            actions: dupes.map(d => ({ action: 'ACTION_REMOVE_VIDEO', setVideoId: d.setId }))
-          })
-        });
-        const json = await res.json().catch(() => null);
-        ok = !!(json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults));
-        if (!ok) showToast(`刪除重複失敗（${res.status}）`, true);
-      } catch (e) { showToast('刪除重複失敗', true); }
-    }
+    try {
+      const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Authorization': auth,
+          'X-Origin': 'https://www.youtube.com', 'X-Goog-AuthUser': '0' },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB', clientVersion } },
+          playlistId: listParam,
+          actions: dupes.map(d => ({ action: 'ACTION_REMOVE_VIDEO', removedVideoId: d.id, setVideoId: d.setId }))
+        })
+      });
+      const json = await res.json().catch(() => null);
+      ok = !!(json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults));
+      if (!ok) showToast(`刪除重複失敗（${res.status}）：${JSON.stringify(json).slice(0,180)}`, true);
+    } catch (e) { showToast('刪除重複失敗', true); }
     automating = false; refresh();
-    if (ok) showToast(`已刪除 ${dupes.length} 支重複影片，重新整理後確認`);
+    if (ok) {
+      // Remove duplicate cards from view instantly.
+      const seen2 = new Set();
+      for (const c of cards()) {
+        const id = videoIdOf(c);
+        if (seen2.has(id)) c.remove(); else seen2.add(id);
+      }
+      showToast(`已刪除 ${dupes.length} 支重複影片`);
+    }
   }
 
   bar.addEventListener('click', async e => {
@@ -733,7 +770,7 @@
     if (!btn || btn.disabled) return;
     const a = btn.dataset.a;
     if (a === 'close') setMode(false);
-    else if (a === 'clear') { selected.clear(); refresh(); }
+    else if (a === 'clear') { selected.clear(); selectedCards.clear(); refresh(); }
     else if (a === 'all') {
       for (const c of cards()) {
         const id = videoIdOf(c);
