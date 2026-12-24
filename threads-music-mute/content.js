@@ -179,7 +179,7 @@
     // Only the music in THIS post. Videos elsewhere keep their sound.
     mediaForRow(currentRow).forEach((m) => {
       if (releaseIfReused(m)) return;
-      try { m.muted = true; rememberMuted(m); } catch (e) {}
+      try { m.muted=false; if(!m.paused) m.pause(); rememberMuted(m); } catch (e) {}
     });
   }
 
@@ -281,8 +281,8 @@
       return; // never re-mute a later feed video
     }
     if (releaseIfReused(e.target)) return;
-    if (globalMuted && mutedEls.has(e.target) && e.target.muted === false) {
-      try { e.target.muted = true; } catch (err) {}
+    if (globalMuted && mutedEls.has(e.target)) {
+      try { e.target.muted=false; if(!e.target.paused) e.target.pause(); } catch (err) {}
     }
   }, true);
 
@@ -337,7 +337,7 @@
       if (globalMuted) {
         const post = postContainer(currentRow);
         if (mutedEls.has(e.target) || (post && post.contains(e.target))) {
-          try { e.target.muted = true; rememberMuted(e.target); } catch (err) {}
+          try { e.target.muted=false; if(!e.target.paused) e.target.pause(); rememberMuted(e.target); } catch (err) {}
         }
       }
       if (currentRow) reflect(currentRow);
@@ -383,7 +383,7 @@
           try {
             const post = postContainer(currentRow);
             if (globalMuted && post && post.contains(mediaEl) && !releaseIfReused(mediaEl)) {
-              mediaEl.muted = true; rememberMuted(mediaEl);
+              mediaEl.muted=false; if(!mediaEl.paused) mediaEl.pause(); rememberMuted(mediaEl);
             }
           } catch (e) { /* ignore */ }
         });

@@ -16,5 +16,5 @@
   "description": "修復 Threads 貼文/留言音樂無法靜音：不加任何按鍵或介面，音樂播放時直接點原本的小喇叭圖示或歌名那一列，就能靜音/取消靜音。不收集任何資料。",
   "manifest_version": 3,
   "name": "Threads 音樂靜音",
-  "version": "1.4.1"
+  "version": "1.5.0"
 }

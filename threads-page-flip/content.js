@@ -1660,6 +1660,9 @@
   }
 
   function attach(el) {
+    // v2.1.0: Threads 原生已有翻頁箭頭，不再注入自製翻頁鍵。
+    if (!el.dataset.tifHover) { el.dataset.tifHover="1"; el.addEventListener("mouseenter",()=>{hovered=el;}); el.addEventListener("mouseleave",()=>{if(hovered===el)hovered=null;}); }
+    return;
     const existing = tracked.get(el);
     if (existing) {
       ensureOverlay(el, existing);

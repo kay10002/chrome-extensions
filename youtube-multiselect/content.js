@@ -3,7 +3,7 @@
   if (window.__ytmsLoaded) return;
   window.__ytmsLoaded = true;
 
-  const CARD_SEL = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-playlist-panel-video-renderer';
+  const CARD_SEL = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-playlist-panel-video-renderer, yt-lockup-view-model, ytd-playlist-video-list-renderer > *, yt-collection-thumbnail-view-model';
   let mode = false;
   let automating = false;
   let cancelled = false;
@@ -69,7 +69,7 @@
       width:40px;height:40px;background:transparent;border:0;border-radius:50%;cursor:pointer;padding:0;margin-right:4px;transition:background .15s ease,transform .15s ease}
     .ytms-toggle:hover{background:rgba(128,128,128,.22)}
     .ytms-toggle:active{transform:scale(.92)}
-    .ytms-toggle.on{background:rgba(0,115,255,.28);box-shadow:inset 0 0 0 1.5px rgba(0,140,255,.85)}
+    .ytms-toggle.on{background:rgba(255,0,51,.28);box-shadow:inset 0 0 0 1.5px rgba(255,51,85,.85)}
     .ytms-toggle svg{width:24px;height:24px;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
     .ytms-toggle.ytms-float{position:fixed;top:8px;right:210px}
     .ytms-bar{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);z-index:99999;display:none;opacity:0;
@@ -85,11 +85,11 @@
     .ytms-bar button.primary:hover{background:linear-gradient(180deg,#ff4d6a,#f00032)}
     .ytms-bar button:disabled{opacity:.38;cursor:default;box-shadow:none}
     .ytms-count{min-width:92px;text-align:center;padding:0 8px;font-weight:600;color:#fff}
-    .ytms-count::before{content:"✓ ";color:#2b9bff;font-weight:800}
+    .ytms-count::before{content:"✓ ";color:#ff3355;font-weight:800}
     .ytms-card{position:relative}
-    .ytms-card.ytms-sel{outline:3px solid #0a84ff;outline-offset:-3px;border-radius:12px;box-shadow:0 0 0 1px rgba(10,132,255,.35),0 8px 24px rgba(10,132,255,.18)}
+    .ytms-card.ytms-sel{outline:5px solid #ff0033;outline-offset:2px;border-radius:12px;box-shadow:0 0 0 1px rgba(255,0,51,.35),0 8px 24px rgba(255,0,51,.18)}
     .ytms-badge{position:absolute;top:8px;left:8px;z-index:50;width:26px;height:26px;border-radius:50%;
-      background:linear-gradient(180deg,#2b9bff,#0066e6);color:#fff;display:none;align-items:center;justify-content:center;border:2px solid #fff;
+      background:linear-gradient(180deg,#ff3355,#c40028);color:#fff;display:none;align-items:center;justify-content:center;border:2px solid #fff;
       font:700 14px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
     .ytms-card.ytms-sel .ytms-badge{display:flex}
     .ytms-toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:100000;display:none;
@@ -100,7 +100,7 @@
     .ytms-toast button{background:#ff0033;color:#fff;border:0;border-radius:999px;padding:7px 16px;
       margin-left:12px;font:600 14px Roboto,Arial,sans-serif;cursor:pointer}
     .ytms-toast button.ghost{background:rgba(255,255,255,.15)}
-    .ytms-dragbox{position:fixed;z-index:99998;border:1.5px solid #0a84ff;background:rgba(10,132,255,.16);border-radius:6px;pointer-events:none;display:none}
+    .ytms-dragbox{position:fixed;z-index:99998;border:1.5px solid #ff0033;background:rgba(255,0,51,.16);border-radius:6px;pointer-events:none;display:none}
     .ytms-saved{position:absolute;top:8px;right:8px;z-index:50;background:rgba(0,0,0,.72);color:#7dd3fc;
       font:600 11px Roboto,Arial,sans-serif;padding:3px 8px;border-radius:999px;pointer-events:auto;cursor:pointer;display:none}
     .ytms-card.ytms-insaved .ytms-saved{display:block}
@@ -109,7 +109,7 @@
 
   const toggleBtn = document.createElement('button');
   toggleBtn.className = 'ytms-toggle';
-  toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><defs><linearGradient id="ytms-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b9bff"/><stop offset="1" stop-color="#0066e6"/></linearGradient></defs><rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="url(#ytms-g)"/><rect x="2.5" y="2.5" width="19" height="9.5" rx="4.5" fill="rgba(255,255,255,.14)"/><path d="M7.6 12.6l2.9 2.9 5.9-6.4" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><defs><linearGradient id="ytms-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3355"/><stop offset="1" stop-color="#c40028"/></linearGradient></defs><rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="url(#ytms-g)"/><rect x="2.5" y="2.5" width="19" height="9.5" rx="4.5" fill="rgba(255,255,255,.14)"/><path d="M7.6 12.6l2.9 2.9 5.9-6.4" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   toggleBtn.title = '開啟多選模式，點影片選取';
   toggleBtn.classList.add('ytms-float');
   document.body.appendChild(toggleBtn);
@@ -155,16 +155,51 @@
 
   // ---------- selection ----------
   function videoIdOf(card) {
-    const a = card.querySelector('a[href*="/watch?v="], a[href*="watch?v="]');
+    const a = card.querySelector('a[href*="/watch?v="], a[href*="watch?v="], a[href*="/shorts/"]');
     if (!a) return null;
-    try { return new URL(a.href, location.origin).searchParams.get('v'); } catch { return null; }
+    try {
+      const u = new URL(a.href, location.origin);
+      return u.searchParams.get('v') || (u.pathname.match(/\/shorts\/([\w-]{11})/) || [])[1] || null;
+    } catch { return null; }
+  }
+  function videoIdsIn(el) {
+    const ids = new Set();
+    el.querySelectorAll('a[href*="/watch?v="], a[href*="/shorts/"]').forEach(a => {
+      try {
+        const u = new URL(a.href, location.origin);
+        const id = u.searchParams.get('v') || (u.pathname.match(/\/shorts\/([\w-]{11})/) || [])[1];
+        if (id) ids.add(id);
+      } catch {}
+    });
+    return ids;
   }
   function titleOf(card) {
     const t = card.querySelector('#video-title, a#video-title-link, yt-formatted-string#video-title');
     return (t && (t.getAttribute('title') || t.textContent) || '').trim();
   }
   function cards() {
-    return [...document.querySelectorAll(CARD_SEL)].filter(c => videoIdOf(c));
+    const cand = new Set([...document.querySelectorAll(CARD_SEL)].filter(c => videoIdOf(c)));
+    // New YouTube layouts rename row tags; derive the row from each watch
+    // link too, walking up while the ancestor still holds only this video.
+    document.querySelectorAll('a[href*="/watch?v="], a[href*="/shorts/"]').forEach(a => {
+      let el = a.closest(CARD_SEL);
+      if (!el) {
+        el = a;
+        for (let i = 0; i < 8 && el.parentElement; i++) {
+          const parent = el.parentElement;
+          if (parent === document.body || parent.tagName === 'YTD-APP') break;
+          if (videoIdsIn(parent).size > 1) break;
+          el = parent;
+          const r = el.getBoundingClientRect();
+          if (r.width > 240 && r.height >= 56) break;
+        }
+      }
+      if (el && videoIdOf(el)) cand.add(el);
+    });
+    // Keep only outermost single-video cards (drop nested duplicates and
+    // containers holding many videos).
+    const list = [...cand].filter(c => videoIdsIn(c).size === 1);
+    return list.filter(c => !list.some(o => o !== c && o.contains(c)));
   }
   function durationSecOf(card) {
     const el = card.querySelector('ytd-thumbnail-overlay-time-status-renderer, badge-shape, .badge-shape-wiz__text, .yt-badge-shape__text, span.ytd-thumbnail-overlay-time-status-renderer');
@@ -229,7 +264,7 @@
     if (!mode || automating) return;
     if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
-    const card = e.target.closest(CARD_SEL);
+    const card = e.target.closest(CARD_SEL) && cards().find(c => c.contains(e.target)) || cards().find(c => c.contains(e.target));
     if (!card) return;
     const id = videoIdOf(card);
     if (!id) return;
@@ -244,6 +279,7 @@
         const [lo, hi] = a < b ? [a, b] : [b, a];
         for (let k = lo; k <= hi; k++) {
           if (!selected.has(ids[k])) selected.set(ids[k], { id: ids[k], title: titleOf(list[k]) });
+          selectedCards.add(list[k]);
         }
         refresh();
         return;
@@ -268,11 +304,13 @@
   document.addEventListener('mousedown', e => {
     if (!mode || automating || e.button !== 0) return;
     if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
+    e.preventDefault(); // stop YouTube text-selection / playlist reorder drag
     dragStart = { x: e.clientX, y: e.clientY };
     dragMoved = false;
   }, true);
   document.addEventListener('mousemove', e => {
     if (!dragStart) return;
+    e.preventDefault();
     const dx = Math.abs(e.clientX - dragStart.x), dy = Math.abs(e.clientY - dragStart.y);
     if (dx < 8 && dy < 8) return;
     dragMoved = true;
@@ -285,6 +323,7 @@
     dragStart = null; dragMoved = false;
     dragBox.style.display = 'none';
     if (!wasDrag) return;
+    if (window.getSelection) window.getSelection().removeAllRanges();
     suppressClick = true;
     setTimeout(() => suppressClick = false, 300);
     const bx = parseFloat(dragBox.style.left) || 0, by = parseFloat(dragBox.style.top) || 0;
@@ -293,13 +332,16 @@
                   y2: by + (parseFloat(dragBox.style.height) || 0) };
     for (const card of cards()) {
       const r = card.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      if (cx >= box.x1 && cx <= box.x2 && cy >= box.y1 && cy <= box.y2) {
+      if (r.right >= box.x1 && r.left <= box.x2 && r.bottom >= box.y1 && r.top <= box.y2) {
         const id = videoIdOf(card);
-        if (id && !selected.has(id)) selected.set(id, { id, title: titleOf(card) });
+        if (id) { if (!selected.has(id)) selected.set(id, { id, title: titleOf(card) }); selectedCards.add(card); }
       }
     }
     refresh();
+  }, true);
+
+  document.addEventListener('dragstart', e => {
+    if (mode && !e.target.closest('.ytms-bar, .ytms-toggle')) e.preventDefault();
   }, true);
 
   // keep highlights after YouTube rerenders / SPA navigation
@@ -474,13 +516,22 @@
     return null;
   }
   let lastSkipped = 0;
+  let lastFastError = '';
   async function fastAddToPlaylist(playlistName, videoIds) {
+    if (videoIds.length > 20) {
+      let any = false;
+      for (let i = 0; i < videoIds.length; i += 20) {
+        if (await fastAddToPlaylist(playlistName, videoIds.slice(i, i + 20))) any = true;
+      }
+      return any;
+    }
     const listId = playlistIds[playlistName] || await resolvePlaylistId(playlistName);
-    if (!listId || !videoIds.length) return false;
+    if (!listId) { lastFastError='找不到清單ID'; return false; }
+    if (!videoIds.length) return false;
     const auth = await sapisidHash();
-    if (!auth) return false;
+    if (!auth) { lastFastError='沒有登入憑證'; return false; }
     const { key, clientVersion } = innertubeConfig();
-    if (!key) return false;
+    if (!key) { lastFastError='找不到API key'; return false; }
     try {
       const res = await fetch(`/youtubei/v1/browse/edit_playlist?key=${key}&prettyPrint=false`, {
         method: 'POST',
@@ -500,14 +551,14 @@
       const json = await res.json().catch(() => null);
       const ok = json && (json.status === 'STATUS_SUCCEEDED' || json.playlistEditResults);
       if (!ok && videoIds.length > 1) {
-        // Private/deleted video may fail the batch: retry one by one, skip bad ones.
-        let any = false;
-        for (const id of videoIds) {
-          if (await fastAddToPlaylist(playlistName, [id])) any = true;
-          else lastSkipped++;
-        }
-        return any;
+        // Big batch (e.g. 66) or a private/deleted video can fail the
+        // whole request: split in half and retry, down to singles.
+        const mid = Math.ceil(videoIds.length / 2);
+        const a = await fastAddToPlaylist(playlistName, videoIds.slice(0, mid));
+        const b = await fastAddToPlaylist(playlistName, videoIds.slice(mid));
+        return a || b;
       }
+      if (!ok) { lastSkipped++; lastFastError='YouTube回應 '+(res.status)+' '+((json&&json.error&&json.error.message)||''); }
       return !!ok;
     } catch (e) { return false; }
   }
@@ -581,12 +632,19 @@
     }
 
     lastSkipped = 0;
-    if (chosenNames.length === 1 && ids.length > startIdx) {
+    if (ids.length > startIdx) {
       const rest = ids.slice(startIdx);
-      if (await fastAddToPlaylist(chosenNames[0], rest)) {
+      let allFast = true;
+      for (const nm of chosenNames) {
+        if (!(await fastAddToPlaylist(nm, rest))) allFast = false;
+      }
+      if (allFast) {
         rest.forEach(id => recordSaved(chosenNames, id));
         done += rest.length;
         startIdx = ids.length;
+      } else if (lastFastError) {
+        showToast('快速存失敗（'+lastFastError+'），改用逐支存', true);
+        await sleep(1500);
       }
     }
     for (let idx = startIdx; idx < ids.length; idx++) {
@@ -774,15 +832,15 @@
     else if (a === 'all') {
       for (const c of cards()) {
         const id = videoIdOf(c);
-        if (id && !selected.has(id)) selected.set(id, { id, title: titleOf(c) });
+        if (id) { if (!selected.has(id)) selected.set(id, { id, title: titleOf(c) }); selectedCards.add(c); }
       }
       refresh();
     } else if (a === 'invert') {
       for (const c of cards()) {
         const id = videoIdOf(c);
         if (!id) continue;
-        if (selected.has(id)) selected.delete(id);
-        else selected.set(id, { id, title: titleOf(c) });
+        if (selectedCards.has(c)) { selectedCards.delete(c); if (![...selectedCards].some(x=>videoIdOf(x)===id)) selected.delete(id); }
+        else { selectedCards.add(c); if (!selected.has(id)) selected.set(id, { id, title: titleOf(c) }); }
       }
       refresh();
     } else if (a === 'quicksave') bulkSaveToPlaylist(lastPlaylists);
