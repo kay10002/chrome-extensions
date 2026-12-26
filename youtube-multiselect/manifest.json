@@ -11,7 +11,13 @@
     }
   ],
   "description": "在 YouTube 頻道影片頁、首頁、搜尋結果、播放清單頁也能多選影片，一次存到播放清單、稍後觀看，或從清單移除。不收集任何資料。",
+  "icons": {
+    "128": "icons/icon128.png",
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png"
+  },
   "manifest_version": 3,
   "name": "YouTube 多選存播放清單",
-  "version": "1.9.36"
+  "version": "1.9.38"
 }

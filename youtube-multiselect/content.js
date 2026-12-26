@@ -198,7 +198,15 @@
     });
     // Keep only outermost single-video cards (drop nested duplicates and
     // containers holding many videos).
-    const list = [...cand].filter(c => videoIdsIn(c).size === 1);
+    const list = [...cand].filter(c => {
+      if (videoIdsIn(c).size !== 1) return false;
+      const r = c.getBoundingClientRect();
+      if (!r.width || !r.height) return false;
+      const st = getComputedStyle(c);
+      if (st.display === 'none' || st.visibility === 'hidden') return false;
+      if (c.closest('ytd-playlist-header-renderer, ytd-immersive-header-renderer, ytd-playlist-sidebar-renderer')) return false;
+      return true;
+    });
     return list.filter(c => !list.some(o => o !== c && o.contains(c)));
   }
   function durationSecOf(card) {
@@ -223,6 +231,9 @@
       }
     }
     const order = new Map([...selected.keys()].map((id, idx) => [id, idx + 1]));
+    document.querySelectorAll('.ytms-sel').forEach(el => {
+      if (!selectedCards.has(el) && !selected.has(videoIdOf(el))) el.classList.remove('ytms-sel');
+    });
     for (const card of cards()) {
       const id = videoIdOf(card);
       card.classList.add('ytms-card');
@@ -237,8 +248,12 @@
       if (on) badge.textContent = order.get(id);
       i++;
     }
-    const totalSec = cards().filter(c => selected.has(videoIdOf(c)))
-      .reduce((sum, c) => sum + durationSecOf(c), 0);
+    const durById = new Map();
+    for (const c of cards()) {
+      const cid = videoIdOf(c);
+      if (selected.has(cid) && !durById.has(cid)) durById.set(cid, durationSecOf(c));
+    }
+    const totalSec = [...durById.values()].reduce((a,b)=>a+b,0);
     bar.querySelector('.ytms-count').textContent =
       `${selected.size} 已選擇${totalSec ? ' · ' + fmtDur(totalSec) : ''}`;
     bar.querySelector('[data-a="save"]').disabled = !selected.size || automating;
@@ -263,7 +278,7 @@
   document.addEventListener('click', e => {
     if (!mode || automating) return;
     if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }
-    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
+    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast, .ytms-confirm')) return;
     const card = e.target.closest(CARD_SEL) && cards().find(c => c.contains(e.target)) || cards().find(c => c.contains(e.target));
     if (!card) return;
     const id = videoIdOf(card);
@@ -303,8 +318,10 @@
   let dragStart = null, dragMoved = false, suppressClick = false;
   document.addEventListener('mousedown', e => {
     if (!mode || automating || e.button !== 0) return;
-    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast')) return;
+    if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast, .ytms-confirm')) return;
     e.preventDefault(); // stop YouTube text-selection / playlist reorder drag
+    document.body.style.userSelect = 'none';
+    if (window.getSelection) window.getSelection().removeAllRanges();
     dragStart = { x: e.clientX, y: e.clientY };
     dragMoved = false;
   }, true);
@@ -320,6 +337,7 @@
   document.addEventListener('mouseup', e => {
     if (!dragStart) return;
     const wasDrag = dragMoved;
+    document.body.style.userSelect = '';
     dragStart = null; dragMoved = false;
     dragBox.style.display = 'none';
     if (!wasDrag) return;
@@ -793,7 +811,7 @@
     automating = false; refresh();
     if (!entries.length) { showToast('刪除重複失敗：讀不到清單資料', true); return; }
     if (!dupes.length) { showToast('沒有找到重複影片'); return; }
-    if (!confirm(`找到 ${dupes.length} 支重複影片，每支保留第一部、刪掉後面的重複，確定嗎？`)) return;
+    if (!await askConfirm(`找到 ${dupes.length} 支重複影片，每支保留第一部、刪掉後面的重複，確定嗎？`)) return;
     automating = true; refresh();
     let ok = false;
     try {
@@ -823,6 +841,20 @@
     }
   }
 
+  function askConfirm(msg) {
+    return new Promise(resolve => {
+      const ov = document.createElement('div');
+      ov.className = 'ytms-confirm';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center';
+      ov.innerHTML = '<div style="background:#212121;color:#fff;border-radius:14px;padding:22px;max-width:340px;font-size:15px;line-height:1.6;box-shadow:0 12px 40px rgba(0,0,0,.5)"><div class="ytms-confirm-msg"></div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="ytms-no" style="background:#3d3d3d;color:#fff;border:0;border-radius:999px;padding:9px 18px;cursor:pointer;font-size:14px">取消</button><button class="ytms-yes" style="background:#ff0033;color:#fff;border:0;border-radius:999px;padding:9px 18px;cursor:pointer;font-size:14px">確定</button></div></div>';
+      ov.querySelector('.ytms-confirm-msg').textContent = msg;
+      document.body.appendChild(ov);
+      const done = v => { ov.remove(); resolve(v); };
+      ov.querySelector('.ytms-yes').onclick = () => done(true);
+      ov.querySelector('.ytms-no').onclick = () => done(false);
+      ov.onclick = e => { if (e.target === ov) done(false); };
+    });
+  }
   bar.addEventListener('click', async e => {
     const btn = e.target.closest('button[data-a]');
     if (!btn || btn.disabled) return;
@@ -850,7 +882,7 @@
       catch { showToast('複製失敗，瀏覽器擋住了'); }
     } else if (a === 'watchlater') bulkWatchLater();
     else if (a === 'remove') {
-      if (confirm(`確定把選中的 ${selected.size} 支影片從這個播放清單移除嗎？`)) bulkRemoveFromPlaylist();
+      if (await askConfirm(`確定把選中的 ${selected.size} 支影片從這個播放清單移除嗎？`)) bulkRemoveFromPlaylist();
     }
     else if (a === 'dedupe') dedupePlaylist();
     else if (a === 'save') bulkSaveToPlaylist();
