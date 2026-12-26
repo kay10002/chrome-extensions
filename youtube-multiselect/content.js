@@ -204,7 +204,7 @@
       if (!r.width || !r.height) return false;
       const st = getComputedStyle(c);
       if (st.display === 'none' || st.visibility === 'hidden') return false;
-      if (c.closest('ytd-playlist-header-renderer, ytd-immersive-header-renderer, ytd-playlist-sidebar-renderer')) return false;
+      if (location.pathname === '/playlist' && !c.closest('ytd-playlist-video-list-renderer')) return false;
       return true;
     });
     return list.filter(c => !list.some(o => o !== c && o.contains(c)));
