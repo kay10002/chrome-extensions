@@ -2,8 +2,13 @@
   'use strict';
   if (window.__ytmsLoaded) return;
   window.__ytmsLoaded = true;
+  // Extension reload / re-injection: the old content script is orphaned but
+  // its DOM nodes stay on the page, and window.__ytmsLoaded lives in the old
+  // isolated world so it cannot stop the new copy. Remove leftovers first.
+  document.querySelectorAll('.ytms-toggle, .ytms-bar, .ytms-toast, .ytms-dragbox, .ytms-confirm, style[data-ytms]')
+    .forEach(el => el.remove());
 
-  const CARD_SEL = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-playlist-panel-video-renderer, yt-lockup-view-model, ytd-playlist-video-list-renderer > *, yt-collection-thumbnail-view-model';
+  const CARD_SEL = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-playlist-panel-video-renderer, yt-lockup-view-model, ytd-playlist-video-list-renderer > *, yt-collection-thumbnail-view-model, ytm-playlist-video-renderer, yt-lockup-metadata-view-model';
   let mode = false;
   let automating = false;
   let cancelled = false;
@@ -64,6 +69,7 @@
 
   // ---------- UI ----------
   const style = document.createElement('style');
+  style.dataset.ytms = '1';
   style.textContent = `
     .ytms-toggle{position:relative;z-index:99999;display:flex;align-items:center;justify-content:center;
       width:40px;height:40px;background:transparent;border:0;border-radius:50%;cursor:pointer;padding:0;margin-right:4px;transition:background .15s ease,transform .15s ease}
@@ -83,14 +89,15 @@
     .ytms-bar button:hover{background:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
     .ytms-bar button.primary{background:linear-gradient(180deg,#ff3355,#e6002e);color:#fff;font-weight:600;border-color:rgba(255,255,255,.22);box-shadow:0 4px 16px rgba(255,0,51,.45),inset 0 1px 0 rgba(255,255,255,.35)}
     .ytms-bar button.primary:hover{background:linear-gradient(180deg,#ff4d6a,#f00032)}
-    .ytms-bar button:disabled{opacity:.38;cursor:default;box-shadow:none}
+    .ytms-bar button:disabled{opacity:.35;cursor:default;box-shadow:none;filter:grayscale(1)}
+    .ytms-bar button.primary:disabled{background:linear-gradient(180deg,#6b6b70,#4a4a4e);color:#cfcfcf}
     .ytms-count{min-width:92px;text-align:center;padding:0 8px;font-weight:600;color:#fff}
     .ytms-count::before{content:"✓ ";color:#ff3355;font-weight:800}
-    .ytms-card{position:relative}
+    .ytms-card{position:relative;overflow:visible !important}
     .ytms-card.ytms-sel{outline:5px solid #ff0033;outline-offset:2px;border-radius:12px;box-shadow:0 0 0 1px rgba(255,0,51,.35),0 8px 24px rgba(255,0,51,.18)}
-    .ytms-badge{position:absolute;top:8px;left:8px;z-index:50;width:26px;height:26px;border-radius:50%;
-      background:linear-gradient(180deg,#ff3355,#c40028);color:#fff;display:none;align-items:center;justify-content:center;border:2px solid #fff;
-      font:700 14px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+    .ytms-badge{position:absolute;top:6px;left:6px;z-index:2147483647;width:28px;height:28px;border-radius:50%;
+      background:linear-gradient(180deg,#ff3355,#c40028);color:#fff;display:none;align-items:center;justify-content:center;border:2.5px solid #fff;
+      font:800 15px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 3px 10px rgba(0,0,0,.65),0 0 0 1px rgba(0,0,0,.35)}
     .ytms-card.ytms-sel .ytms-badge{display:flex}
     .ytms-toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:100000;display:none;
       background:rgba(15,15,15,.94);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:12px;
@@ -112,8 +119,24 @@
   toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><defs><linearGradient id="ytms-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3355"/><stop offset="1" stop-color="#c40028"/></linearGradient></defs><rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="url(#ytms-g)"/><rect x="2.5" y="2.5" width="19" height="9.5" rx="4.5" fill="rgba(255,255,255,.14)"/><path d="M7.6 12.6l2.9 2.9 5.9-6.4" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   toggleBtn.title = '開啟多選模式，點影片選取';
   toggleBtn.classList.add('ytms-float');
+  // Newest copy wins: an orphaned older copy may still have timers running,
+  // so each toggle carries its birth stamp; older copies remove themselves.
+  const OWNER = Date.now();
+  toggleBtn.dataset.ytmsOwner = String(OWNER);
   document.body.appendChild(toggleBtn);
+  let placeTimer = null;
   function placeToggle() {
+    const all = [...document.querySelectorAll('.ytms-toggle')];
+    const newest = Math.max(OWNER, ...all.map(el => +el.dataset.ytmsOwner || 0));
+    if (newest > OWNER) { // a newer copy took over: clean up and stop
+      clearInterval(placeTimer);
+      toggleBtn.remove();
+      try { bar.remove(); } catch {}
+      try { toast.remove(); } catch {}
+      style.remove();
+      return;
+    }
+    all.forEach(el => { if (el !== toggleBtn) el.remove(); });
     const end = document.querySelector('ytd-masthead #end, #masthead #end');
     if (!end) return;
     const buttons = end.querySelector('#buttons') || end;
@@ -125,7 +148,7 @@
     else buttons.insertBefore(toggleBtn, buttons.firstChild);
   }
   placeToggle();
-  setInterval(placeToggle, 1500);
+  placeTimer = setInterval(placeToggle, 1500);
 
   const bar = document.createElement('div');
   bar.className = 'ytms-bar';
@@ -156,11 +179,21 @@
   // ---------- selection ----------
   function videoIdOf(card) {
     const a = card.querySelector('a[href*="/watch?v="], a[href*="watch?v="], a[href*="/shorts/"]');
-    if (!a) return null;
-    try {
-      const u = new URL(a.href, location.origin);
-      return u.searchParams.get('v') || (u.pathname.match(/\/shorts\/([\w-]{11})/) || [])[1] || null;
-    } catch { return null; }
+    if (a) {
+      try {
+        const u = new URL(a.href, location.origin);
+        const id = u.searchParams.get('v') || (u.pathname.match(/\/shorts\/([\w-]{11})/) || [])[1];
+        if (id) return id;
+      } catch {}
+    }
+    // New lockup rows may navigate via JS instead of an <a>: fall back to
+    // data attributes and the thumbnail image URL (i.ytimg.com/vi/<id>/).
+    const d = card.querySelector('[data-video-id]');
+    if (d && /^[\w-]{11}$/.test(d.getAttribute('data-video-id') || '')) return d.getAttribute('data-video-id');
+    if (/^[\w-]{11}$/.test(card.getAttribute && card.getAttribute('data-video-id') || '')) return card.getAttribute('data-video-id');
+    const img = card.querySelector('img[src*="ytimg.com/vi/"], img[src*="ytimg.com/vi_webp/"]');
+    const m = img && (img.getAttribute('src') || '').match(/ytimg\.com\/vi(?:_webp)?\/([\w-]{11})\//);
+    return m ? m[1] : null;
   }
   function videoIdsIn(el) {
     const ids = new Set();
@@ -204,10 +237,19 @@
       if (!r.width || !r.height) return false;
       const st = getComputedStyle(c);
       if (st.display === 'none' || st.visibility === 'hidden') return false;
-      if (location.pathname === '/playlist' && !c.closest('ytd-playlist-video-list-renderer')) return false;
+      if (location.pathname === '/playlist' &&
+          c.closest('ytd-playlist-header-renderer, yt-page-header-renderer, ytd-playlist-sidebar-renderer, ytd-masthead, #masthead')) return false;
       return true;
     });
-    return list.filter(c => !list.some(o => o !== c && o.contains(c)));
+    const outer = list.filter(c => !list.some(o => o !== c && o.contains(c)));
+    if (location.pathname === '/playlist') {
+      // Old layout: rows live in ytd-playlist-video-list-renderer; keep
+      // only those when present (drops the header info card). New lockup
+      // layout has no such container, so fall back to all non-header rows.
+      const listed = outer.filter(c => c.closest('ytd-playlist-video-list-renderer'));
+      if (listed.length) return listed;
+    }
+    return outer;
   }
   function durationSecOf(card) {
     const el = card.querySelector('ytd-thumbnail-overlay-time-status-renderer, badge-shape, .badge-shape-wiz__text, .yt-badge-shape__text, span.ytd-thumbnail-overlay-time-status-renderer');
@@ -219,6 +261,30 @@
     if (!sec) return '';
     const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = sec % 60;
     return h ? `${h}小時${m}分` : m ? `${m}分${s2}秒` : `${s2}秒`;
+  }
+  let ownPlCache = { key: '', val: false, at: 0 };
+  function isOwnPlaylist() {
+    const listParam = new URLSearchParams(location.search).get('list') || '';
+    if (/^(WL|LL|LM)$/.test(listParam)) return true; // Watch later / Liked / My Mix
+    const now = Date.now();
+    if (ownPlCache.key === listParam && (ownPlCache.val || now - ownPlCache.at < 5000)) return ownPlCache.val;
+    let own = false;
+    const header = document.querySelector('ytd-playlist-header-renderer, yt-page-header-renderer, ytd-playlist-sidebar-renderer');
+    if (header) {
+      if (header.querySelector('[is-editable], [editable="true"]') || header.hasAttribute('is-editable')) own = true;
+      if (!own) {
+        const btns = [...header.querySelectorAll('button, [role="button"], yt-button-shape')];
+        own = btns.some(b => /編輯播放清單|編輯清單|Edit playlist|新增影片|Add videos|播放清單設定|Playlist settings/.test(
+          (b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')));
+      }
+    }
+    if (!own) {
+      // Page data marks the viewed playlist editable only for its owner.
+      const html = document.documentElement.innerHTML;
+      if (/"isEditable":true/.test(html) && !/"isEditable":false/.test(html)) own = true;
+    }
+    ownPlCache = { key: listParam, val: own, at: now };
+    return own;
   }
   function refresh() {
     let i = 0;
@@ -258,11 +324,12 @@
       `${selected.size} 已選擇${totalSec ? ' · ' + fmtDur(totalSec) : ''}`;
     bar.querySelector('[data-a="save"]').disabled = !selected.size || automating;
     bar.querySelector('[data-a="watchlater"]').disabled = !selected.size || automating;
+    const ownPl = location.pathname === '/playlist' && isOwnPlaylist();
     const rm = bar.querySelector('[data-a="remove"]');
-    rm.style.display = location.pathname === '/playlist' ? '' : 'none';
+    rm.style.display = ownPl ? '' : 'none';
     rm.disabled = !selected.size || automating;
     const dd = bar.querySelector('[data-a="dedupe"]');
-    if (dd) { dd.style.display = location.pathname === '/playlist' ? '' : 'none'; dd.disabled = automating; }
+    if (dd) { dd.style.display = ownPl ? '' : 'none'; dd.disabled = automating || !selected.size; }
   }
   function setMode(on) {
     mode = on;
@@ -279,8 +346,24 @@
     if (!mode || automating) return;
     if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.target.closest('.ytms-bar, .ytms-toggle, .ytms-toast, .ytms-confirm')) return;
-    const card = e.target.closest(CARD_SEL) && cards().find(c => c.contains(e.target)) || cards().find(c => c.contains(e.target));
-    if (!card) return;
+    let card = e.target.closest(CARD_SEL) && cards().find(c => c.contains(e.target)) || cards().find(c => c.contains(e.target));
+    if (!card) {
+      // Fallback: a watch/shorts link click in multiselect mode must never
+      // navigate. Derive the row from the link and select that instead.
+      const a = e.target.closest('a[href*="/watch?v="], a[href*="/shorts/"]');
+      if (!a) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      let el = a;
+      for (let i = 0; i < 8 && el.parentElement; i++) {
+        const parent = el.parentElement;
+        if (parent === document.body || parent.tagName === 'YTD-APP') break;
+        if (videoIdsIn(parent).size > 1) break;
+        el = parent;
+        const r = el.getBoundingClientRect();
+        if (r.width > 240 && r.height >= 56) break;
+      }
+      card = el;
+    }
     const id = videoIdOf(card);
     if (!id) return;
     e.preventDefault();

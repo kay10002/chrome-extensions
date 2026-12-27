@@ -14,5 +14,5 @@
 ## 2. Threads 留言區音樂靜音 v1.5.0（threads-music-mute）
 修復 Threads 音樂無法靜音，只用原生小喇叭切換，不加額外介面。
 
-## 3. YouTube 多選存播放清單 v1.9.36（youtube-multiselect）
+## 3. YouTube 多選存播放清單 v1.9.41（youtube-multiselect）
 頻道頁、播放清單頁多選影片，一次存進播放清單或從清單移除；Shift 連選、拖曳框選、刪除重複影片；私人/已刪除影片自動跳過並顯示略過數量。介面繁體中文。
